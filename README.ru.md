@@ -224,6 +224,14 @@ make mutation
 make release-check
 ```
 
+`tests/Integration/CrossDatabaseMigrationTest.php` накатывает и откатывает обе
+миграции и прогоняет оба хранилища (upsert, захват и его fencing, уникальность
+nonce) на живом сервере MySQL, MariaDB или PostgreSQL, когда `WEBHOOKS_TEST_DB`
+равен `mysql`, `mariadb` или `pgsql`; CI гоняет все три. Подключение к
+`127.0.0.1` (база `webhooks`, пароль `webhooks`, пользователи `root` /
+`postgres`); `WEBHOOKS_TEST_MYSQL_PORT`, `WEBHOOKS_TEST_MARIADB_PORT` и
+`WEBHOOKS_TEST_PGSQL_PORT` переопределяют порты 3306, 3307 и 5432.
+
 ## Лицензия
 
 BSD-3-Clause. Смотрите [LICENSE.md](LICENSE.md).

@@ -66,6 +66,12 @@ make release-check
   columns.
 - `composer test` runs only the Unit suite; `composer mutation` runs every
   suite.
+- **SQLite is not the target engine.** `CrossDatabaseMigrationTest` runs the
+  migrations (up and down) and both storages on MySQL, MariaDB and PostgreSQL
+  in the ungated `database-integration` CI job; it skips itself unless
+  `WEBHOOKS_TEST_DB` is set. Any new column, migration or storage write gets a
+  step there too — SQLite accepts DDL the others reject (e.g. a literal
+  `DEFAULT` on `TEXT`), so a green SQLite suite proves nothing about them.
 - **`DbWebhookDeliveryStorage` must keep declaring `ClaimingDeliveryStorage`.**
   The core (^2.0) detects the claiming path with `instanceof` and nothing else:
   drop the clause and every worker silently falls back to `findPending()`, which
