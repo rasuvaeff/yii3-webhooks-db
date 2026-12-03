@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.0.0 — 2026-12-03
 
 - **Fixed:** claimed writes are fenced on `claimed_by` (#27, rasuvaeff/yii3-webhooks#38). `claimReady()` returns each delivery with the token it wrote (`withClaimToken()`), and `save()`, `markDelivered()`, `markFailed()` and `releaseClaim()` of a claimed copy update only `WHERE claimed_by = :token`, so a worker whose lease overran and was taken over can no longer free the new holder's lease or write its older attempt state over a newer one. A claimed copy is never inserted. Unclaimed copies behave as before. No migration: the column and its index exist since 3.0.0.
 - **Changed:** requires `rasuvaeff/yii3-webhooks` `^3.0`.
