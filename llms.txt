@@ -15,7 +15,7 @@ composer require rasuvaeff/yii3-webhooks-db
 - Config-plugin DI binds only `WebhookDeliveryStorage` and `NonceStorage`.
 - More than one worker => use `claimReady()`, never `findPending()`: the latter
   gives every worker the same rows and ignores backoff.
-- The class declares `ClaimingDeliveryStorage` (core ^2.0). A worker narrows the
+- The class declares `ClaimingDeliveryStorage` (core ^3.0). A worker narrows the
   injected `WebhookDeliveryStorage` with `instanceof ClaimingDeliveryStorage` and
   throws when it fails — never fall back to `findPending()`, that is the double
   delivery the lease prevents.
@@ -23,6 +23,10 @@ composer require rasuvaeff/yii3-webhooks-db
   next key; the highest key covers everything above it.
 - Ownership is a lease, not a status: a claimed delivery stays `Pending` and is
   claimable again once `claimed_at` is older than `leaseSeconds`.
+- Claims are fenced: claimed copies carry the `claimed_by` token
+  (`getClaimToken()`); `save()`/`markDelivered()`/`markFailed()`/`releaseClaim()`
+  of a claimed copy only act `WHERE claimed_by = :token`, so a worker whose
+  lease was taken over writes nothing. A claimed copy is never inserted.
 - `claimReady()` also hands out deliveries with `attempts >= maxAttempts` —
   nothing else can mark them `Failed`.
 - `save()` never writes the status of a row that already exists; `markDelivered()`

@@ -69,6 +69,20 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage,
     public function save(WebhookDelivery $delivery): void
     {
         $row = $this->toRow(delivery: $delivery);
+        $token = $delivery->getClaimToken();
+
+        // a claimed copy updates the row it was claimed from, and only while its
+        // lease is still the row's current one: a worker whose lease overran and
+        // was taken over must not write its older attempt state over the newer
+        if ($token !== null) {
+            $this->db->createCommand()->update(
+                table: $this->table,
+                columns: array_diff_key($row, array_flip(self::SAVE_PROTECTED_COLUMNS)),
+                condition: ['id' => $delivery->getId(), 'claimed_by' => $token],
+            )->execute();
+
+            return;
+        }
 
         $this->db->createCommand()->upsert(
             table: $this->table,
@@ -176,7 +190,7 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage,
                 ->all();
 
             return array_map(
-                fn(array $row): WebhookDelivery => $this->fromRow(row: $row),
+                fn(array $row): WebhookDelivery => $this->fromRow(row: $row)->withClaimToken($token),
                 $rows,
             );
         }
@@ -202,6 +216,7 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage,
                 ['id' => $delivery->getId()],
                 ['status' => WebhookDeliveryStatus::Pending->value],
                 ['not', ['claimed_at' => null]],
+                $this->leaseCondition(delivery: $delivery),
             ],
         )->execute() > 0;
     }
@@ -243,7 +258,11 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage,
         $this->db->createCommand()->update(
             table: $this->table,
             columns: $this->statusColumns(delivery: $delivery, status: WebhookDeliveryStatus::Delivered),
-            condition: ['id' => $delivery->getId(), 'status' => WebhookDeliveryStatus::Pending->value],
+            condition: [
+                'and',
+                ['id' => $delivery->getId(), 'status' => WebhookDeliveryStatus::Pending->value],
+                $this->leaseCondition(delivery: $delivery),
+            ],
         )->execute();
     }
 
@@ -253,7 +272,11 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage,
         $this->db->createCommand()->update(
             table: $this->table,
             columns: $this->statusColumns(delivery: $delivery, status: WebhookDeliveryStatus::Failed),
-            condition: ['id' => $delivery->getId(), 'status' => WebhookDeliveryStatus::Pending->value],
+            condition: [
+                'and',
+                ['id' => $delivery->getId(), 'status' => WebhookDeliveryStatus::Pending->value],
+                $this->leaseCondition(delivery: $delivery),
+            ],
         )->execute();
     }
 
@@ -377,6 +400,19 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage,
         }
 
         return $condition;
+    }
+
+    /**
+     * A claimed copy acts only while its token is still the row's lease; an
+     * unclaimed copy is not fenced.
+     *
+     * @return array<string, string>
+     */
+    private function leaseCondition(WebhookDelivery $delivery): array
+    {
+        $token = $delivery->getClaimToken();
+
+        return $token === null ? [] : ['claimed_by' => $token];
     }
 
     /**
