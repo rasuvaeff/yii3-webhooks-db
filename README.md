@@ -17,7 +17,7 @@ production-grade record of delivery attempts and atomic replay protection.
 ## Requirements
 
 - PHP 8.3+
-- `rasuvaeff/yii3-webhooks` ^2.0
+- `rasuvaeff/yii3-webhooks` ^3.0
 - `yiisoft/db` ^2.0
 - `yiisoft/db-migration` ^2.1
 - `psr/clock` ^1.0
@@ -80,6 +80,14 @@ becomes claimable again once `claimed_at` is older than `leaseSeconds`, so a
 worker that dies strands nothing. `leaseSeconds` must outlive the slowest
 delivery attempt, or two workers get the same delivery. A delivery that is out
 of attempts **is** handed out — nothing else could ever mark it `Failed`.
+
+That duplicate is all an overrun costs. Each claimed copy carries the token
+`claimReady()` wrote into `claimed_by`, and `save()`, `markDelivered()`,
+`markFailed()` and `releaseClaim()` of a claimed copy add `claimed_by = :token`
+to their `UPDATE`: once another worker has claimed the row, the late worker can
+neither free its lease nor write an older attempt count over a newer one. A
+claimed copy is never inserted; a copy without a token (from `findPending()`,
+`getById()` or a new delivery) is upserted as before.
 
 `readyThresholds()` comes from `WebhookRetryPolicy` in `rasuvaeff/yii3-webhooks`;
 the backoff rule is the core's and is never re-derived here. Each key governs

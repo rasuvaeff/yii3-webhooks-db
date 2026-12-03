@@ -17,7 +17,10 @@ It provides `DbWebhookDeliveryStorage` and `DbNonceStorage` under namespace
    database uniqueness constraint, not a read-then-write check. The same rule
    governs the delivery claim: `claimReady()` takes ownership with an `UPDATE`
    whose `WHERE` re-checks the lease and the status, never with a read followed
-   by an unconditional write.
+   by an unconditional write. Every write of a claimed copy (one carrying
+   `getClaimToken()`) adds `claimed_by = :token` to its `WHERE` and is never an
+   insert — that fence is what keeps a worker whose lease overran from freeing
+   the new holder's lease or rolling `attempts` back (yii3-webhooks#38).
 4. **Preserve the public contract.** Update README + tests with any API change.
 
 ## Commands

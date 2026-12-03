@@ -800,6 +800,158 @@ final class SqliteIntegrationTest
         Assert::null($row['claimed_by']);
     }
 
+    // ── claim fencing (yii3-webhooks#38) ─────────────────────────────────────
+
+    /**
+     * @return list<WebhookDelivery>
+     */
+    private function claimCopies(DbWebhookDeliveryStorage $storage, int $afterSeconds = 0): array
+    {
+        $at = (new DateTimeImmutable(self::NOW))->modify('+' . $afterSeconds . ' seconds');
+
+        return $storage->claimReady(now: $at, readyThresholds: $this->thresholds($at), maxAttempts: 3);
+    }
+
+    private function claimedBy(string $id): mixed
+    {
+        $row = $this->db->createCommand(sql: 'SELECT claimed_by FROM webhook_deliveries WHERE id = :id', params: [':id' => $id])->queryOne();
+        Assert::notNull($row);
+
+        return $row['claimed_by'];
+    }
+
+    public function claimedCopiesCarryTheRowsLeaseTokenAndReadsDoNot(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        $storage->save(delivery: $this->delivery(id: 'd2', createdAt: '2026-06-12 10:00:01'));
+
+        [$first, $second] = $this->claimCopies($storage);
+
+        Assert::same($first->getClaimToken(), $this->claimedBy('d1'));
+        Assert::same($second->getClaimToken(), $first->getClaimToken());
+        Assert::null($storage->getById(id: 'd1')?->getClaimToken());
+        Assert::null($storage->findPending()[0]->getClaimToken());
+    }
+
+    public function aStaleReleaseDoesNotFreeTheNewHoldersLease(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        [$a] = $this->claimCopies($storage);
+        [$b] = $this->claimCopies($storage, afterSeconds: 300);
+
+        Assert::false($storage->releaseClaim(delivery: $a));
+        Assert::same($this->claimedBy('d1'), $b->getClaimToken());
+        Assert::same($this->claimCopies($storage, afterSeconds: 311), []);
+        Assert::true($storage->releaseClaim(delivery: $b));
+        Assert::null($this->claimedBy('d1'));
+    }
+
+    public function aStaleCopyDoesNotRollTheAttemptsBack(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        [$a] = $this->claimCopies($storage);
+        [$b] = $this->claimCopies($storage, afterSeconds: 300);
+        $later = (new DateTimeImmutable(self::NOW))->modify('+300 seconds');
+        $storage->save(delivery: $b->withAttempt(at: $later, error: 'HTTP 503')->withAttempt(at: $later, error: 'HTTP 502'));
+
+        $storage->save(delivery: $a->withAttempt(at: new DateTimeImmutable(self::NOW), error: 'timeout'));
+
+        $loaded = $storage->getById(id: 'd1');
+        Assert::notNull($loaded);
+        Assert::same($loaded->getAttempts(), 2);
+        Assert::same($loaded->getLastError(), 'HTTP 502');
+        Assert::same($this->claimedBy('d1'), $b->getClaimToken());
+    }
+
+    public function aStaleCopyCannotFinishTheDelivery(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        $storage->save(delivery: $this->delivery(id: 'd2', createdAt: '2026-06-12 10:00:01'));
+        [$a1, $a2] = $this->claimCopies($storage);
+        $this->claimCopies($storage, afterSeconds: 300);
+
+        $storage->markDelivered(delivery: $a1->withAttempt(at: new DateTimeImmutable(self::NOW)));
+        $storage->markFailed(delivery: $a2->withAttempt(at: new DateTimeImmutable(self::NOW), error: 'HTTP 410'));
+
+        Assert::same($storage->getById(id: 'd1')?->getStatus(), WebhookDeliveryStatus::Pending);
+        Assert::same($storage->getById(id: 'd1')?->getAttempts(), 0);
+        Assert::same($storage->getById(id: 'd2')?->getStatus(), WebhookDeliveryStatus::Pending);
+    }
+
+    /**
+     * An overrun alone is not a lost lease: until another worker claims the
+     * row, the slow worker is still its only holder.
+     */
+    public function aCopyWhoseLeaseRanOutStillWritesWhileNobodyReclaimedIt(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        [$claimed] = $this->claimCopies($storage);
+        $late = (new DateTimeImmutable(self::NOW))->modify('+900 seconds');
+
+        $storage->markDelivered(delivery: $claimed->withAttempt(at: $late));
+
+        Assert::same($storage->getById(id: 'd1')?->getStatus(), WebhookDeliveryStatus::Delivered);
+        Assert::same($storage->getById(id: 'd1')?->getAttempts(), 1);
+    }
+
+    public function aReleasedLeaseNoLongerAcceptsItsCopy(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        [$claimed] = $this->claimCopies($storage);
+        $attempted = $claimed->withAttempt(at: new DateTimeImmutable(self::NOW), error: 'HTTP 503');
+        $storage->save(delivery: $attempted);
+
+        Assert::true($storage->releaseClaim(delivery: $attempted));
+        Assert::false($storage->releaseClaim(delivery: $attempted));
+
+        $storage->save(delivery: $attempted->withAttempt(at: new DateTimeImmutable(self::NOW)));
+
+        Assert::same($storage->getById(id: 'd1')?->getAttempts(), 1);
+    }
+
+    public function aClaimedSaveWritesOnlyItsOwnRowOfTheBatch(): void
+    {
+        // one claimReady() call stamps the whole batch with one token
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        $storage->save(delivery: $this->delivery(id: 'd2', createdAt: '2026-06-12 10:00:01'));
+        [$first] = $this->claimCopies($storage);
+
+        $storage->save(delivery: $first->withAttempt(at: new DateTimeImmutable(self::NOW), error: 'HTTP 503'));
+
+        Assert::same($storage->getById(id: 'd1')?->getAttempts(), 1);
+        Assert::same($storage->getById(id: 'd2')?->getAttempts(), 0);
+        Assert::null($storage->getById(id: 'd2')?->getLastError());
+    }
+
+    public function aClaimedCopyNeverInsertsARow(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+
+        $storage->save(delivery: $this->delivery(id: 'd1')->withClaimToken('gone'));
+
+        Assert::null($storage->getById(id: 'd1'));
+    }
+
+    public function aClaimedSaveLeavesTheStatusAndTheLeaseAlone(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd1'));
+        [$claimed] = $this->claimCopies($storage);
+
+        $storage->save(delivery: $claimed->withStatus(WebhookDeliveryStatus::Delivered)->withAttempt(at: new DateTimeImmutable(self::NOW)));
+
+        Assert::same($storage->getById(id: 'd1')?->getStatus(), WebhookDeliveryStatus::Pending);
+        Assert::same($storage->getById(id: 'd1')?->getAttempts(), 1);
+        Assert::same($this->claimedBy('d1'), $claimed->getClaimToken());
+    }
+
     // ── save() must not resurrect ────────────────────────────────────────────
 
     /**

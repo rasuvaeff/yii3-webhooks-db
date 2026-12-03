@@ -16,7 +16,7 @@
 ## Требования
 
 - PHP 8.3+
-- `rasuvaeff/yii3-webhooks` ^2.0
+- `rasuvaeff/yii3-webhooks` ^3.0
 - `yiisoft/db` ^2.0
 - `yiisoft/db-migration` ^2.1
 - `psr/clock` ^1.0
@@ -79,6 +79,15 @@ foreach ($batch as $delivery) {
 `leaseSeconds` обязан переживать самую медленную попытку доставки, иначе одну
 доставку получат два worker-а. Доставка, исчерпавшая попытки, **выдаётся** —
 ничто иное не сможет пометить её `Failed`.
+
+Этим дублем overrun и ограничивается. Каждая захваченная копия несёт токен,
+который `claimReady()` записал в `claimed_by`, и `save()`, `markDelivered()`,
+`markFailed()` и `releaseClaim()` для захваченной копии добавляют
+`claimed_by = :token` в свой `UPDATE`: после того как строку захватил другой
+worker, опоздавший не может ни снять его аренду, ни записать старый счётчик
+попыток поверх нового. Захваченная копия никогда не вставляется; копия без
+токена (из `findPending()`, `getById()` или новая доставка) сохраняется upsert-ом,
+как раньше.
 
 `readyThresholds()` приходит из `WebhookRetryPolicy` пакета
 `rasuvaeff/yii3-webhooks`: правило backoff принадлежит ядру и здесь не
