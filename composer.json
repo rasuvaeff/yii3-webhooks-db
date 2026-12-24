@@ -24,7 +24,7 @@
     "require": {
         "php": "8.3 - 8.5",
         "psr/clock": "^1.0",
-        "rasuvaeff/yii3-webhooks": "^3.0",
+        "rasuvaeff/webhooks": "^0.1",
         "yiisoft/db": "^2.0",
         "yiisoft/db-migration": "^2.1"
     },
@@ -47,6 +47,18 @@
         "yiisoft/injector": "^1.2",
         "yiisoft/test-support": "^3.1"
     },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../webhooks",
+            "options": {
+                "symlink": false,
+                "versions": {
+                    "rasuvaeff/webhooks": "0.1.0"
+                }
+            }
+        }
+    ],
     "autoload": {
         "psr-4": {
             "Rasuvaeff\\Yii3WebhooksDb\\": "src/"
@@ -80,6 +92,9 @@
         "sort-packages": true
     },
     "extra": {
+        "branch-alias": {
+            "dev-master": "5.x-dev"
+        },
         "config-plugin": {
             "di": "di.php",
             "params": "params.php"

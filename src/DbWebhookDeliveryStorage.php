@@ -6,10 +6,9 @@ namespace Rasuvaeff\Yii3WebhooksDb;
 
 use DateTimeImmutable;
 use InvalidArgumentException;
-use Rasuvaeff\Yii3Webhooks\ClaimingDeliveryStorage;
-use Rasuvaeff\Yii3Webhooks\WebhookDelivery;
-use Rasuvaeff\Yii3Webhooks\WebhookDeliveryStatus;
-use Rasuvaeff\Yii3Webhooks\WebhookDeliveryStorage;
+use Rasuvaeff\Webhooks\WebhookDelivery;
+use Rasuvaeff\Webhooks\WebhookDeliveryStatus;
+use Rasuvaeff\Webhooks\WebhookDeliveryStorage;
 use UnexpectedValueException;
 use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Query\Query;
@@ -17,21 +16,15 @@ use Yiisoft\Db\Query\Query;
 /**
  * Delivery storage on top of `yiisoft/db`.
  *
- * Beyond the `WebhookDeliveryStorage` contract it can hand a delivery to exactly
- * one worker: {@see self::claimReady()} leases the deliveries whose backoff has
- * elapsed and {@see self::releaseClaim()} gives a lease back early. Ownership is
- * a lease, not a status — a claimed delivery stays `Pending` and becomes
- * claimable again once `claimed_at` is older than the lease, so a worker killed
- * mid-flight strands nothing.
- *
- * The `ClaimingDeliveryStorage` clause is what a worker detects with
- * `instanceof` before it takes the claiming path, so it is not decoration: drop
- * it and the core silently falls back to `findPending()`, the very double
- * delivery the lease exists to prevent.
+ * It hands a delivery to exactly one worker: {@see self::claimReady()} leases
+ * the deliveries whose backoff has elapsed and {@see self::releaseClaim()}
+ * gives a lease back early. Ownership is a lease, not a status — a claimed
+ * delivery stays `Pending` and becomes claimable again once `claimed_at` is
+ * older than the lease, so a worker killed mid-flight strands nothing.
  *
  * @api
  */
-final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage, ClaimingDeliveryStorage
+final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
 {
     /**
      * The columns {@see self::save()} withholds from a row that already exists.

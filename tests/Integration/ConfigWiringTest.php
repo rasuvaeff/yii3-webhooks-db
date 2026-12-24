@@ -6,8 +6,8 @@ namespace Rasuvaeff\Yii3WebhooksDb\Tests\Integration;
 
 use DateTimeImmutable;
 use Psr\Clock\ClockInterface;
-use Rasuvaeff\Yii3Webhooks\NonceStorage;
-use Rasuvaeff\Yii3Webhooks\WebhookDeliveryStorage;
+use Rasuvaeff\Webhooks\NonceStorage;
+use Rasuvaeff\Webhooks\WebhookDeliveryStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbNonceStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbWebhookDeliveryStorage;
 use Rasuvaeff\Yii3WebhooksDb\WebhookDeliveryTableName;

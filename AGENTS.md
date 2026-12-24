@@ -4,7 +4,7 @@ Guidance for AI agents working on this package. Read before changing code.
 
 ## What this is
 
-`rasuvaeff/yii3-webhooks-db` is the database backend for `rasuvaeff/yii3-webhooks`.
+`rasuvaeff/yii3-webhooks-db` is the database backend for `rasuvaeff/webhooks`.
 It provides `DbWebhookDeliveryStorage` and `DbNonceStorage` under namespace
 `Rasuvaeff\Yii3WebhooksDb`.
 
@@ -72,12 +72,9 @@ make release-check
   `WEBHOOKS_TEST_DB` is set. Any new column, migration or storage write gets a
   step there too — SQLite accepts DDL the others reject (e.g. a literal
   `DEFAULT` on `TEXT`), so a green SQLite suite proves nothing about them.
-- **`DbWebhookDeliveryStorage` must keep declaring `ClaimingDeliveryStorage`.**
-  The core (^2.0) detects the claiming path with `instanceof` and nothing else:
-  drop the clause and every worker silently falls back to `findPending()`, which
-  is the double delivery the lease exists to prevent. `claimReady()` /
-  `releaseClaim()` must match the interface byte for byte — a divergence is a
-  fatal error at install time, not a test failure.
+- **`claimReady()` / `releaseClaim()` belong to the core's
+  `WebhookDeliveryStorage`** and must match the interface byte for byte — a
+  divergence is a fatal error at install time, not a test failure.
 - **Never name a core symbol that is not in a published release** — not in
   `src/`, not in `tests/`, not in a docblock type. CI resolves against the
   published core, so an unreleased name makes the package uninstallable there

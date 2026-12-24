@@ -8,7 +8,7 @@
 [![License](https://poser.pugx.org/rasuvaeff/yii3-webhooks-db/license)](https://packagist.org/packages/rasuvaeff/yii3-webhooks-db)
 [English version](README.md)
 
-База данных для хранения доставок и nonce в `rasuvaeff/yii3-webhooks`.
+База данных для хранения доставок и nonce в `rasuvaeff/webhooks`.
 Обеспечивает production-хранилище попыток доставки и атомарную защиту от повторного воспроизведения.
 
 > Используете AI-ассистента для написания кода? В [llms.txt](llms.txt) есть компактный справочник по API.
@@ -16,7 +16,7 @@
 ## Требования
 
 - PHP 8.3+
-- `rasuvaeff/yii3-webhooks` ^3.0
+- `rasuvaeff/webhooks` ^0.1
 - `yiisoft/db` ^2.0
 - `yiisoft/db-migration` ^2.1
 - `psr/clock` ^1.0
@@ -31,7 +31,7 @@ composer require rasuvaeff/yii3-webhooks-db
 
 ```php
 use Psr\Clock\ClockInterface;
-use Rasuvaeff\Yii3Webhooks\WebhookDelivery;
+use Rasuvaeff\Webhooks\WebhookDelivery;
 use Rasuvaeff\Yii3WebhooksDb\DbNonceStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbWebhookDeliveryStorage;
 
@@ -90,19 +90,13 @@ worker, опоздавший не может ни снять его аренду
 как раньше.
 
 `readyThresholds()` приходит из `WebhookRetryPolicy` пакета
-`rasuvaeff/yii3-webhooks`: правило backoff принадлежит ядру и здесь не
+`rasuvaeff/webhooks`: правило backoff принадлежит ядру и здесь не
 пересчитывается. Каждый ключ действует на все счётчики попыток от себя до
 следующего ключа, поэтому карта, собранная руками, может пропускать значения —
 доставки с такими счётчиками не застрянут.
 
-`DbWebhookDeliveryStorage` объявляет `ClaimingDeliveryStorage` — именно так
-worker выбирает путь с захватом:
-
-```php
-if (!$storage instanceof ClaimingDeliveryStorage) {
-    throw new RuntimeException($storage::class . ' cannot claim; run a single worker instead');
-}
-```
+`claimReady()` и `releaseClaim()` входят в `WebhookDeliveryStorage` ядра,
+поэтому воркеру не нужна проверка `instanceof` перед захватом.
 
 ### Удержание записей
 
