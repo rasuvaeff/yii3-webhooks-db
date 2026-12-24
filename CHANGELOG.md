@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 5.0.0 — 2026-12-24
 
-Version 5.0.0. See UPGRADE.md.
+See UPGRADE.md.
 
 - **Breaking:** the core is now `rasuvaeff/webhooks` ^0.1 (namespace `Rasuvaeff\Webhooks`) instead of `rasuvaeff/yii3-webhooks`. This package keeps its name, namespace, tables and migrations.
 - **Breaking:** `DbWebhookDeliveryStorage` no longer declares `ClaimingDeliveryStorage`: the interface is gone, `claimReady()` and `releaseClaim()` are part of `WebhookDeliveryStorage`. Behaviour is unchanged.
