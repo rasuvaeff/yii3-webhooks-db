@@ -1,5 +1,20 @@
 # Upgrade guide
 
+## 4.x → 5.0
+
+No migration: the tables are unchanged.
+
+```bash
+composer remove rasuvaeff/yii3-webhooks
+composer require rasuvaeff/webhooks:^0.1 rasuvaeff/yii3-webhooks-db:^5.0
+```
+
+The old and the new core cannot be installed together. Rename the namespace
+`Rasuvaeff\Yii3Webhooks\` to `Rasuvaeff\Webhooks\` in your code, and drop any
+`instanceof ClaimingDeliveryStorage` check: the interface no longer exists, and
+every `WebhookDeliveryStorage` can claim. `rasuvaeff/webhooks` has its own
+UPGRADE.md for signing, verification and the dispatcher.
+
 ## 2.x → 3.0
 
 ### 1. Upgrade the core first

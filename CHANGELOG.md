@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 5.0.0 — 2026-12-24
 
+See UPGRADE.md.
+
+- **Breaking:** the core is now `rasuvaeff/webhooks` ^0.1 (namespace `Rasuvaeff\Webhooks`) instead of `rasuvaeff/yii3-webhooks`. This package keeps its name, namespace, tables and migrations.
+- **Breaking:** `DbWebhookDeliveryStorage` no longer declares `ClaimingDeliveryStorage`: the interface is gone, `claimReady()` and `releaseClaim()` are part of `WebhookDeliveryStorage`. Behaviour is unchanged.
 - Migrations and both storages are now tested on MySQL 8.4, MariaDB 11.8 and PostgreSQL 17 (`CrossDatabaseMigrationTest`, CI job `database-integration`), including the claim fence of 4.0.0. Until now only SQLite ran them. No `src/` changes.
 
 ## 4.0.0 — 2026-12-03

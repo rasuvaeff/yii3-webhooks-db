@@ -8,7 +8,7 @@
 [![License](https://poser.pugx.org/rasuvaeff/yii3-webhooks-db/license)](https://packagist.org/packages/rasuvaeff/yii3-webhooks-db)
 [Русская версия](README.ru.md)
 
-Database storage for `rasuvaeff/yii3-webhooks` deliveries and nonces: a
+Database storage for `rasuvaeff/webhooks` deliveries and nonces: a
 production-grade record of delivery attempts and atomic replay protection.
 
 > **Using an AI coding assistant?** [llms.txt](llms.txt) contains a compact API
@@ -17,7 +17,7 @@ production-grade record of delivery attempts and atomic replay protection.
 ## Requirements
 
 - PHP 8.3+
-- `rasuvaeff/yii3-webhooks` ^3.0
+- `rasuvaeff/webhooks` ^0.1
 - `yiisoft/db` ^2.0
 - `yiisoft/db-migration` ^2.1
 - `psr/clock` ^1.0
@@ -32,7 +32,7 @@ composer require rasuvaeff/yii3-webhooks-db
 
 ```php
 use Psr\Clock\ClockInterface;
-use Rasuvaeff\Yii3Webhooks\WebhookDelivery;
+use Rasuvaeff\Webhooks\WebhookDelivery;
 use Rasuvaeff\Yii3WebhooksDb\DbNonceStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbWebhookDeliveryStorage;
 
@@ -89,19 +89,13 @@ neither free its lease nor write an older attempt count over a newer one. A
 claimed copy is never inserted; a copy without a token (from `findPending()`,
 `getById()` or a new delivery) is upserted as before.
 
-`readyThresholds()` comes from `WebhookRetryPolicy` in `rasuvaeff/yii3-webhooks`;
+`readyThresholds()` comes from `WebhookRetryPolicy` in `rasuvaeff/webhooks`;
 the backoff rule is the core's and is never re-derived here. Each key governs
 every attempt count from itself up to the next key, so a map built by hand may
 skip counts without stranding the deliveries that land on them.
 
-`DbWebhookDeliveryStorage` declares `ClaimingDeliveryStorage`, which is how a
-worker picks the claiming path:
-
-```php
-if (!$storage instanceof ClaimingDeliveryStorage) {
-    throw new RuntimeException($storage::class . ' cannot claim; run a single worker instead');
-}
-```
+`claimReady()` and `releaseClaim()` are part of `WebhookDeliveryStorage` in the
+core, so a worker needs no `instanceof` check before it claims.
 
 ### Retention
 

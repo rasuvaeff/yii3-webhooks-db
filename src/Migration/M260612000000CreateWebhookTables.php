@@ -11,7 +11,7 @@ use Yiisoft\Db\Migration\RevertibleMigrationInterface;
 use Yiisoft\Db\Migration\TransactionalMigrationInterface;
 
 /**
- * Creates tables used by yii3-webhooks DB storages.
+ * Creates tables used by the webhooks DB storages.
  *
  * The names come from {@see WebhookDeliveryTableName} and
  * {@see WebhookNonceTableName}, which `config/di.php` builds from params — one

@@ -6,7 +6,7 @@ namespace Rasuvaeff\Yii3WebhooksDb;
 
 use InvalidArgumentException;
 use Psr\Clock\ClockInterface;
-use Rasuvaeff\Yii3Webhooks\NonceStorage;
+use Rasuvaeff\Webhooks\NonceStorage;
 use Yiisoft\Db\Connection\ConnectionInterface;
 use Yiisoft\Db\Exception\IntegrityException;
 use Yiisoft\Db\Query\Query;

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use Rasuvaeff\Yii3Webhooks\WebhookDelivery;
-use Rasuvaeff\Yii3Webhooks\WebhookEndpoint;
-use Rasuvaeff\Yii3Webhooks\WebhookEvent;
+use Rasuvaeff\Webhooks\WebhookDelivery;
+use Rasuvaeff\Webhooks\WebhookEndpoint;
+use Rasuvaeff\Webhooks\WebhookEvent;
 use Rasuvaeff\Yii3WebhooksDb\DbNonceStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbWebhookDeliveryStorage;
 use Yiisoft\Db\Cache\SchemaCache;

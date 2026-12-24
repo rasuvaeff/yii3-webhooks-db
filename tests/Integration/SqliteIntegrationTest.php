@@ -6,11 +6,11 @@ namespace Rasuvaeff\Yii3WebhooksDb\Tests\Integration;
 
 use DateTimeImmutable;
 use Psr\Clock\ClockInterface;
-use Rasuvaeff\Yii3Webhooks\WebhookDelivery;
-use Rasuvaeff\Yii3Webhooks\WebhookDeliveryStatus;
-use Rasuvaeff\Yii3Webhooks\WebhookEndpoint;
-use Rasuvaeff\Yii3Webhooks\WebhookEvent;
-use Rasuvaeff\Yii3Webhooks\WebhookRetryPolicy;
+use Rasuvaeff\Webhooks\WebhookDelivery;
+use Rasuvaeff\Webhooks\WebhookDeliveryStatus;
+use Rasuvaeff\Webhooks\WebhookEndpoint;
+use Rasuvaeff\Webhooks\WebhookEvent;
+use Rasuvaeff\Webhooks\WebhookRetryPolicy;
 use Rasuvaeff\Yii3WebhooksDb\DbNonceStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbWebhookDeliveryStorage;
 use Testo\Assert;
