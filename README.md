@@ -188,12 +188,12 @@ PostgreSQL schema — index names are unique per schema there, not per table.
 
 | Method | Description |
 |---|---|
-| `save(delivery)` | Inserts the delivery, or updates the attempt state of one already stored; never writes the status of an existing row |
+| `save(delivery)` | Inserts the delivery, or updates the attempt state of one already stored; never writes the status of an existing row. `false` when the copy's lease is no longer the current one and nothing was written |
 | `findPending(limit)` | Returns pending deliveries, oldest first — no lease, no backoff |
 | `claimReady(now, readyThresholds, maxAttempts, leaseSeconds?, limit?)` | Leases the ready deliveries to this worker alone |
 | `releaseClaim(delivery)` | Gives a lease back early; false when there was none |
-| `markDelivered(delivery)` | Stores the delivery as succeeded, if it is still pending |
-| `markFailed(delivery)` | Stores the delivery as failed, if it is still pending |
+| `markDelivered(delivery)` | Stores the delivery as succeeded, if it is still pending; `true` when it did |
+| `markFailed(delivery)` | Stores the delivery as failed, if it is still pending; `true` when it did |
 | `deleteOlderThan(threshold, ...statuses)` | Deletes deliveries created before the threshold; returns the row count. The terminal statuses are the default — passing statuses explicitly can include `Pending`, which deletes work that was never done |
 | `getById(id)` | Loads a delivery by id |
 

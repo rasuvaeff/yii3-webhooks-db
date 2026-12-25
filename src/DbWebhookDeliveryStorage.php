@@ -59,7 +59,7 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
     }
 
     #[\Override]
-    public function save(WebhookDelivery $delivery): void
+    public function save(WebhookDelivery $delivery): bool
     {
         $row = $this->toRow(delivery: $delivery);
         $token = $delivery->getClaimToken();
@@ -68,13 +68,19 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
         // lease is still the row's current one: a worker whose lease overran and
         // was taken over must not write its older attempt state over the newer
         if ($token !== null) {
-            $this->db->createCommand()->update(
+            $changed = $this->db->createCommand()->update(
                 table: $this->table,
                 columns: array_diff_key($row, array_flip(self::SAVE_PROTECTED_COLUMNS)),
                 condition: ['id' => $delivery->getId(), 'claimed_by' => $token],
             )->execute();
 
-            return;
+            // MySQL and MariaDB count the rows an UPDATE changed, not the ones
+            // it matched: the same copy saved twice changes nothing and still
+            // landed. Only then is the lease looked up.
+            return $changed > 0 || (new Query($this->db))
+                ->from($this->table)
+                ->where(condition: ['id' => $delivery->getId(), 'claimed_by' => $token])
+                ->exists();
         }
 
         $this->db->createCommand()->upsert(
@@ -82,12 +88,19 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
             insertColumns: $row,
             updateColumns: array_diff_key($row, array_flip(self::SAVE_PROTECTED_COLUMNS)),
         )->execute();
+
+        return true;
     }
 
     #[\Override]
     public function findPending(
         int $limit = 100,
     ): array {
+        // a negative limit means "no limit" to the query builder
+        if ($limit < 1) {
+            return [];
+        }
+
         /** @var list<array<array-key, mixed>> $rows */
         $rows = (new Query($this->db))
             ->from($this->table)
@@ -144,6 +157,11 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
         int $leaseSeconds = 300,
         int $limit = 100,
     ): array {
+        // a negative limit means "no limit" to the query builder
+        if ($limit < 1) {
+            return [];
+        }
+
         $leaseExpiry = DateTimeSerializer::format(dateTime: $now->modify('-' . $leaseSeconds . ' seconds'));
         $claimable = $this->claimableCondition(
             readyThresholds: $readyThresholds,
@@ -246,9 +264,11 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
     }
 
     #[\Override]
-    public function markDelivered(WebhookDelivery $delivery): void
+    public function markDelivered(WebhookDelivery $delivery): bool
     {
-        $this->db->createCommand()->update(
+        // the status goes from pending to a final one, so a matched row is
+        // always a changed row: the count answers on every database
+        return $this->db->createCommand()->update(
             table: $this->table,
             columns: $this->statusColumns(delivery: $delivery, status: WebhookDeliveryStatus::Delivered),
             condition: [
@@ -256,13 +276,15 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
                 ['id' => $delivery->getId(), 'status' => WebhookDeliveryStatus::Pending->value],
                 $this->leaseCondition(delivery: $delivery),
             ],
-        )->execute();
+        )->execute() > 0;
     }
 
     #[\Override]
-    public function markFailed(WebhookDelivery $delivery): void
+    public function markFailed(WebhookDelivery $delivery): bool
     {
-        $this->db->createCommand()->update(
+        // the status goes from pending to a final one, so a matched row is
+        // always a changed row: the count answers on every database
+        return $this->db->createCommand()->update(
             table: $this->table,
             columns: $this->statusColumns(delivery: $delivery, status: WebhookDeliveryStatus::Failed),
             condition: [
@@ -270,7 +292,7 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
                 ['id' => $delivery->getId(), 'status' => WebhookDeliveryStatus::Pending->value],
                 $this->leaseCondition(delivery: $delivery),
             ],
-        )->execute();
+        )->execute() > 0;
     }
 
     #[\Override]

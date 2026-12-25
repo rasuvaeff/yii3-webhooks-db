@@ -1,5 +1,24 @@
 # Upgrade guide
 
+## 5.x → 6.0
+
+Raise the core with the storage, in one update:
+
+```bash
+composer require rasuvaeff/webhooks:^1.0 rasuvaeff/yii3-webhooks-db:^6.0
+```
+
+No migration: the tables are unchanged. `rasuvaeff/webhooks` 1.0 has its own
+UPGRADE.md; what concerns this package:
+
+- **`save()`, `markDelivered()` and `markFailed()` return `bool`** — whether
+  the write landed. Code that ignores the result keeps working; a worker
+  should log a `false`, which means its lease was taken over while it was
+  delivering. A class that extends or decorates `DbWebhookDeliveryStorage`'s
+  interface has to change the three return types.
+- **A `limit` below 1** makes `findPending()` and `claimReady()` return
+  nothing. A negative limit used to mean "no limit".
+
 ## 5.0 → 5.1
 
 ### MySQL and MariaDB: compare delivery ids and nonces byte for byte

@@ -147,7 +147,7 @@ final class CrossDatabaseMigrationTest
             $db->close();
         }
 
-        Assert::same($passed, 46);
+        Assert::same($passed, 48);
     }
 
     /**

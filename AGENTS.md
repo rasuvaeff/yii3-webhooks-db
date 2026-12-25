@@ -87,6 +87,16 @@ make release-check
   becomes claimable again once `claimed_at` is older than `leaseSeconds`. Never
   add a fourth `WebhookDeliveryStatus` for it: a worker that dies must not leave
   a row in a state nothing recovers from.
+- **Every write answers whether it landed** (webhooks 1.0). `markDelivered()`
+  and `markFailed()` take it from the row count — the status always changes,
+  so a matched row is a changed row. `save()` of a claimed copy cannot: MySQL
+  and MariaDB count changed rows, and the same copy saved twice changes
+  nothing. When the count is zero it looks the lease up by id and token; do
+  not drop that query, only the `mysql` and `mariadb` legs of
+  `database-integration` fail without it. `WriteAnswersTest` scripts the zero
+  count on SQLite.
+- **A limit below 1 returns nothing, before any query.** The query builder
+  reads a negative limit as "no limit".
 - **Keys compare byte for byte on every engine.** On MySQL and MariaDB that is
   what `M261225000000CompareWebhookKeysByBytes` is for: a `VARCHAR` there compares
   by the server's collation, so delivery ids and nonces that differ only in

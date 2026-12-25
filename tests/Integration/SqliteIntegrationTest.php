@@ -580,7 +580,7 @@ final class SqliteIntegrationTest
     public function claimReadyAgreesWithTheCoreRetryPolicy(): void
     {
         $storage = new DbWebhookDeliveryStorage(db: $this->db);
-        $policy = WebhookRetryPolicy::exponential(maxAttempts: 5, baseSeconds: 30, cap: 240);
+        $policy = WebhookRetryPolicy::exponential(maxAttempts: 5, baseSeconds: 30, capSeconds: 240);
         $now = new DateTimeImmutable(self::NOW);
 
         // 30, 60, 120, 240 seconds of backoff for attempts one to four
@@ -1033,6 +1033,22 @@ final class SqliteIntegrationTest
         $storage->markDelivered(delivery: $this->delivery(id: 'd1'));
 
         Assert::same($storage->deleteOlderThan(threshold: new DateTimeImmutable('2026-06-10 00:00:00')), 0);
+    }
+
+    public function aLimitBelowOneAsksForNothing(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $storage->save(delivery: $this->delivery(id: 'd-1'));
+        $storage->save(delivery: $this->delivery(id: 'd-2', createdAt: '2026-06-12 10:00:01'));
+        $now = new DateTimeImmutable('2026-06-12 10:05:00');
+
+        Assert::same($storage->findPending(0), []);
+        Assert::same($storage->findPending(-1), []);
+        Assert::same($storage->claimReady(now: $now, readyThresholds: [], maxAttempts: 5, limit: 0), []);
+        Assert::same($storage->claimReady(now: $now, readyThresholds: [], maxAttempts: 5, limit: -1), []);
+        // a limit of one is a limit, not nothing
+        Assert::same(\count($storage->findPending(1)), 1);
+        Assert::same(\count($storage->claimReady(now: $now, readyThresholds: [], maxAttempts: 5, limit: 1)), 1);
     }
 
     private function createTables(): void
