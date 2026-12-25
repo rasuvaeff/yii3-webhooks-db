@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.0.0 — 2026-12-25
+
+See UPGRADE.md. No migration: the tables are unchanged.
+
+- **Breaking: needs `rasuvaeff/webhooks` ^1.0; `save()`, `markDelivered()` and `markFailed()` return `bool`** — whether the write landed. The storage has always dropped a write whose claim token is no longer the current lease; now the caller is told. On MySQL and MariaDB a `save()` that changes nothing still answers `true` while the lease holds: those servers count changed rows, not matched ones, so the storage looks the lease up in that case.
+- **Breaking: a `limit` below 1 claims and lists nothing.** A negative limit meant "no limit" to the query builder, so `findPending(-1)` returned every pending delivery and `claimReady(limit: -1)` leased them all.
+- The contract suite is `rasuvaeff/webhooks-testing` ^0.2: 48 scenarios.
+
 ## 5.1.0 — 2026-12-25
 
 See UPGRADE.md.

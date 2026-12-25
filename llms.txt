@@ -27,6 +27,9 @@ composer require rasuvaeff/yii3-webhooks-db
   lease was taken over writes nothing. A claimed copy is never inserted.
 - `claimReady()` also hands out deliveries with `attempts >= maxAttempts` —
   nothing else can mark them `Failed`.
+- `save()`, `markDelivered()`, `markFailed()` and `releaseClaim()` return `bool`:
+  true = the write landed, false = the storage dropped it (the lease was taken
+  over, or the delivery is no longer pending). A `limit` below 1 claims/lists nothing.
 - `save()` never writes the status of a row that already exists; `markDelivered()`
   / `markFailed()` are a compare-and-set on `pending` and clear the lease.
 - Three migrations: `M260612000000CreateWebhookTables`, then
