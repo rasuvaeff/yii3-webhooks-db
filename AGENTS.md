@@ -87,6 +87,14 @@ make release-check
   becomes claimable again once `claimed_at` is older than `leaseSeconds`. Never
   add a fourth `WebhookDeliveryStatus` for it: a worker that dies must not leave
   a row in a state nothing recovers from.
+- **Keys compare byte for byte on every engine.** On MySQL and MariaDB that is
+  what `M261225000000CompareWebhookKeysByBytes` is for: a `VARCHAR` there compares
+  by the server's collation, so delivery ids and nonces that differ only in
+  case were one (#33). A new column the storages compare for equality with an
+  application-chosen value must be `VARBINARY` on the MySQL driver, not
+  `string()`. `StorageContractTest` and `CrossDatabaseMigrationTest` run the 46
+  scenarios of `rasuvaeff/webhooks-testing`; only the `mysql` and `mariadb`
+  legs of `database-integration` can fail the three about exact comparison.
 - **`claimReady()` must hand out deliveries with `attempts >= maxAttempts`.** The
   caller can only mark what it was given; filter them and nothing ever marks them
   `Failed` — they stay `pending` forever, invisible to an alert watching `failed`.

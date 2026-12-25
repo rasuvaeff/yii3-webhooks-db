@@ -130,11 +130,30 @@ return [
 ./yii migrate:up
 ```
 
-Two migrations live in that namespace: `M260612000000CreateWebhookTables` creates
-both tables, and `M260822120000AddDeliveryClaimColumns` adds the `claimed_at` /
-`claimed_by` columns `claimReady()` needs. An installation that already ran the
-first one only gets the second. `down()` on the second works on MySQL and
-PostgreSQL only — `yiisoft/db-sqlite` cannot drop a column.
+Three migrations live in that namespace, in order:
+
+| Migration | What it does |
+|---|---|
+| `M260612000000CreateWebhookTables` | creates both tables |
+| `M260822120000AddDeliveryClaimColumns` | adds the `claimed_at` / `claimed_by` columns `claimReady()` needs |
+| `M261225000000CompareWebhookKeysByBytes` | MySQL and MariaDB only: turns the delivery `id` and the `nonce` into `VARBINARY`, so they compare byte for byte |
+
+An installation that already ran the earlier ones only gets the rest. `down()`
+of `M260822120000AddDeliveryClaimColumns` works on MySQL and PostgreSQL only —
+`yiisoft/db-sqlite` cannot drop a column. `down()` of
+`M261225000000CompareWebhookKeysByBytes` keeps the binary columns: back under a
+collation, values that differ only in case would collide on the primary key.
+
+#### Delivery ids and nonces compare byte for byte
+
+`d-A` and `d-a` are two deliveries, `Nonce-A` and `nonce-a` are two nonces.
+PostgreSQL and SQLite always compared this way. On MySQL and MariaDB a
+`VARCHAR` compares by the collation of the server, which ignores case and
+accents (on MariaDB trailing spaces too), so before
+`M261225000000CompareWebhookKeysByBytes` saving `d-a` overwrote `d-A`, and a
+nonce that differed from a known one only in case was refused as a replay. The
+migration rebuilds each table once (see UPGRADE.md) and skips a column that is
+no longer a `VARCHAR`.
 
 `yiisoft/db-migration` resolves the migration through `Injector::make()`, so
 it picks up the table-name value objects from the container the same way the

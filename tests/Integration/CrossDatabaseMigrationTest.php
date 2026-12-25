@@ -8,10 +8,12 @@ use DateTimeImmutable;
 use Psr\Clock\ClockInterface;
 use Rasuvaeff\Webhooks\WebhookDelivery;
 use Rasuvaeff\Webhooks\WebhookDeliveryStatus;
+use Rasuvaeff\WebhooksTesting\StorageContract;
 use Rasuvaeff\Yii3WebhooksDb\DbNonceStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbWebhookDeliveryStorage;
 use Rasuvaeff\Yii3WebhooksDb\Migration\M260612000000CreateWebhookTables;
 use Rasuvaeff\Yii3WebhooksDb\Migration\M260822120000AddDeliveryClaimColumns;
+use Rasuvaeff\Yii3WebhooksDb\Migration\M261225000000CompareWebhookKeysByBytes;
 use Testo\Assert;
 use Testo\Codecov\CoversNothing;
 use Testo\Test;
@@ -70,6 +72,7 @@ final class CrossDatabaseMigrationTest
             Assert::notNull($schema->getColumn('claimed_by'));
             Assert::notNull($db->getTableSchema('webhook_nonces', true));
 
+            $this->keysCompareByBytesAfterTheMigration($database, $db, $builder);
             $this->deliveries($db);
             $this->claimFencing($db);
             $this->nonces($db);
@@ -85,6 +88,117 @@ final class CrossDatabaseMigrationTest
             $this->dropTables($db);
             $db->close();
         }
+    }
+
+    /**
+     * The whole storage contract of `rasuvaeff/webhooks-testing` on the
+     * configured server. Three of its scenarios — delivery ids and nonces that
+     * differ only in case, accents or a trailing space — are what MySQL and
+     * MariaDB fail without the byte-comparison migration (#33).
+     */
+    public function storagesMeetTheContractOnTheConfiguredDatabase(): void
+    {
+        $database = getenv('WEBHOOKS_TEST_DB');
+
+        if (!\in_array($database, ['mysql', 'mariadb', 'pgsql'], strict: true)) {
+            Assert::true($database === false || $database === '');
+
+            return;
+        }
+
+        $db = $this->connection($database);
+        $db->open();
+        $passed = 0;
+
+        try {
+            $this->dropTables($db);
+            $builder = new MigrationBuilder(db: $db, informer: new NullMigrationInformer());
+            (new M260612000000CreateWebhookTables())->up($builder);
+            (new M260822120000AddDeliveryClaimColumns())->up($builder);
+            (new M261225000000CompareWebhookKeysByBytes())->up($builder);
+
+            $clock = new class implements ClockInterface {
+                #[\Override]
+                public function now(): DateTimeImmutable
+                {
+                    return new DateTimeImmutable('2026-06-12 12:00:00');
+                }
+            };
+
+            foreach (StorageContract::deliveryScenarios() as $scenario) {
+                $scenario->run(static function () use ($db): DbWebhookDeliveryStorage {
+                    $db->createCommand()->delete('webhook_deliveries')->execute();
+
+                    return new DbWebhookDeliveryStorage(db: $db);
+                });
+                $passed++;
+            }
+
+            foreach (StorageContract::nonceScenarios() as $scenario) {
+                $scenario->run(static function () use ($db, $clock): DbNonceStorage {
+                    $db->createCommand()->delete('webhook_nonces')->execute();
+
+                    return new DbNonceStorage(db: $db, clock: $clock);
+                });
+                $passed++;
+            }
+        } finally {
+            $this->dropTables($db);
+            $db->close();
+        }
+
+        Assert::same($passed, 46);
+    }
+
+    /**
+     * On MySQL and MariaDB a `VARCHAR` compares by the server's collation, so a
+     * delivery id or a nonce that differs only in case was the same value
+     * (#33). The migration is applied to tables that already hold rows, a
+     * second run changes nothing, and it keeps the primary keys. Leaves both
+     * tables empty with the columns changed.
+     */
+    private function keysCompareByBytesAfterTheMigration(string $database, ConnectionInterface $db, MigrationBuilder $builder): void
+    {
+        $migration = new M261225000000CompareWebhookKeysByBytes();
+        $deliveries = new DbWebhookDeliveryStorage(db: $db);
+        $nonces = new DbNonceStorage(db: $db, clock: new class implements ClockInterface {
+            #[\Override]
+            public function now(): DateTimeImmutable
+            {
+                return new DateTimeImmutable('2026-06-12 12:00:00');
+            }
+        });
+        $type = static fn(string $table, string $column): ?string => $db->getTableSchema($table, true)?->getColumn($column)?->getDbType();
+        $collides = $database !== 'pgsql';
+
+        $deliveries->save(delivery: $this->delivery('d-A', '2026-06-12 08:00:00'));
+        Assert::true($nonces->add('Nonce-A'));
+
+        // before: on MySQL and MariaDB the other spelling is the same row
+        Assert::same($deliveries->getById(id: 'd-a') instanceof \Rasuvaeff\Webhooks\WebhookDelivery, $collides);
+        Assert::same($nonces->has('nonce-a'), $collides);
+
+        $migration->up($builder);
+        $migration->up($builder);
+        $migration->down($builder);
+
+        Assert::same($type('webhook_deliveries', 'id'), $collides ? 'varbinary' : 'varchar');
+        Assert::same($type('webhook_nonces', 'nonce'), $collides ? 'varbinary' : 'varchar');
+        Assert::same($db->getTableSchema('webhook_deliveries', true)?->getColumn('id')?->getSize(), 32);
+        Assert::same($db->getTableSchema('webhook_nonces', true)?->getColumn('nonce')?->getSize(), 255);
+        Assert::same($db->getTableSchema('webhook_deliveries', true)?->getPrimaryKey(), ['id']);
+        Assert::same($db->getTableSchema('webhook_nonces', true)?->getPrimaryKey(), ['nonce']);
+
+        // after: the rows written before are there, and only under their own spelling
+        Assert::notNull($deliveries->getById(id: 'd-A'));
+        Assert::null($deliveries->getById(id: 'd-a'));
+        Assert::true($nonces->has('Nonce-A'));
+        Assert::false($nonces->has('nonce-a'));
+        Assert::true($nonces->add('nonce-a'));
+        Assert::false($nonces->add('nonce-a'));
+
+        $db->createCommand()->delete('webhook_deliveries')->execute();
+        $db->createCommand()->delete('webhook_nonces')->execute();
     }
 
     private function deliveries(ConnectionInterface $db): void

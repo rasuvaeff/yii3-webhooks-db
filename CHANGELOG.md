@@ -1,6 +1,12 @@
 # Changelog
 
-## 5.0.0 — 2026-12-24
+## 5.1.0 — 2026-12-25
+
+See UPGRADE.md.
+
+- Fixed: on MySQL and MariaDB delivery ids and nonces that differ only in case or accents (on MariaDB in trailing spaces too) were the same value, because a `VARCHAR` compares by the collation of the server. Saving the delivery `d-a` **silently overwrote** `d-A`, and a nonce that differed from a known one only in case was refused as a replay. The new migration `M261225000000CompareWebhookKeysByBytes` turns `id` of the delivery table and `nonce` of the nonce table into `VARBINARY` on both servers; it skips a column that is no longer a `VARCHAR` and does nothing on PostgreSQL and SQLite, which always compared bytes. It rebuilds each table once (#33).
+- The storages are now checked against the 46 contract scenarios of `rasuvaeff/webhooks-testing`, on SQLite in the build and on MySQL, MariaDB and PostgreSQL in CI.
+
 
 See UPGRADE.md.
 

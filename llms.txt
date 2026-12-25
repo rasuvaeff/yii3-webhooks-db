@@ -29,8 +29,14 @@ composer require rasuvaeff/yii3-webhooks-db
   nothing else can mark them `Failed`.
 - `save()` never writes the status of a row that already exists; `markDelivered()`
   / `markFailed()` are a compare-and-set on `pending` and clear the lease.
-- Two migrations: `M260612000000CreateWebhookTables`, then
-  `M260822120000AddDeliveryClaimColumns` (adds `claimed_at`, `claimed_by`).
+- Three migrations: `M260612000000CreateWebhookTables`, then
+  `M260822120000AddDeliveryClaimColumns` (adds `claimed_at`, `claimed_by`), then
+  `M261225000000CompareWebhookKeysByBytes` (MySQL/MariaDB only: delivery `id`
+  and `nonce` become `VARBINARY`).
+- Delivery ids and nonces compare byte for byte: `d-A` and `d-a` are two
+  deliveries. On MySQL/MariaDB that needs the third migration; before it a
+  collation made them one — `save()` overwrote, `add()` refused the other
+  spelling as a replay.
 - Nothing prunes the delivery table by itself — call `deleteOlderThan()`.
 
 ## API reference

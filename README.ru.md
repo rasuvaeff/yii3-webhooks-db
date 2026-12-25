@@ -132,11 +132,29 @@ return [
 ./yii migrate:up
 ```
 
-В этом namespace живут две миграции: `M260612000000CreateWebhookTables` создаёт
-обе таблицы, а `M260822120000AddDeliveryClaimColumns` добавляет колонки
-`claimed_at` / `claimed_by`, нужные `claimReady()`. Инсталляция, уже накатившая
-первую, получит только вторую. `down()` второй работает только на MySQL и
-PostgreSQL — `yiisoft/db-sqlite` не умеет удалять колонки.
+В этом namespace живут три миграции, по порядку:
+
+| Миграция | Что делает |
+|---|---|
+| `M260612000000CreateWebhookTables` | создаёт обе таблицы |
+| `M260822120000AddDeliveryClaimColumns` | добавляет колонки `claimed_at` / `claimed_by`, нужные `claimReady()` |
+| `M261225000000CompareWebhookKeysByBytes` | только MySQL и MariaDB: переводит `id` доставки и `nonce` в `VARBINARY`, чтобы они сравнивались побайтно |
+
+Инсталляция, уже накатившая первые, получит только остальные. `down()` у
+`M260822120000AddDeliveryClaimColumns` работает только на MySQL и PostgreSQL —
+`yiisoft/db-sqlite` не умеет удалять колонки. `down()` у
+`M261225000000CompareWebhookKeysByBytes` оставляет двоичные колонки: под collation
+значения, отличающиеся только регистром, столкнулись бы на первичном ключе.
+
+#### Id доставок и nonce сравниваются побайтно
+
+`d-A` и `d-a` — две доставки, `Nonce-A` и `nonce-a` — два nonce. PostgreSQL и
+SQLite всегда сравнивали так. В MySQL и MariaDB `VARCHAR` сравнивается по
+collation сервера, которая не различает регистр и диакритику (в MariaDB ещё и
+пробелы в конце), поэтому до `M261225000000CompareWebhookKeysByBytes` сохранение
+`d-a` перезаписывало `d-A`, а nonce, отличавшийся от известного только
+регистром, отклонялся как повтор. Миграция перестраивает каждую таблицу один
+раз (см. UPGRADE.md) и пропускает колонку, которая уже не `VARCHAR`.
 
 `yiisoft/db-migration` строит миграцию через `Injector::make()`, поэтому она
 получает value object'ы имён таблиц из контейнера так же, как и хранилища —
