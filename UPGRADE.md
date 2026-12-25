@@ -1,5 +1,29 @@
 # Upgrade guide
 
+## 5.0 → 5.1
+
+### MySQL and MariaDB: compare delivery ids and nonces byte for byte
+
+```bash
+./yii migrate:up
+```
+
+`M261225000000CompareWebhookKeysByBytes` turns `id` of the delivery table and `nonce`
+of the nonce table from `VARCHAR` into `VARBINARY`. It does nothing on
+PostgreSQL and SQLite, nor to a column that is no longer a `VARCHAR`. The order
+against the code deploy does not matter: the storage code is the same.
+
+Each `ALTER TABLE` rebuilds its table and primary key and blocks writes until
+it is done. Prune both tables first (`deleteOlderThan()`), then run it at a
+quiet time.
+
+What changes for the application: delivery ids and nonces that differ only in
+case or accents stop being the same value. A delivery already overwritten by a
+collision cannot be recovered.
+
+Clients that show a `VARBINARY` as hex (some GUI tools) will show these columns
+that way; the values are the same bytes.
+
 ## 4.x → 5.0
 
 No migration: the tables are unchanged.
