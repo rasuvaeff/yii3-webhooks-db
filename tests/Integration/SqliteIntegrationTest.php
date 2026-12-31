@@ -13,6 +13,7 @@ use Rasuvaeff\Webhooks\WebhookEvent;
 use Rasuvaeff\Webhooks\WebhookRetryPolicy;
 use Rasuvaeff\Yii3WebhooksDb\DbNonceStorage;
 use Rasuvaeff\Yii3WebhooksDb\DbWebhookDeliveryStorage;
+use Rasuvaeff\Yii3WebhooksDb\Tests\Support\StatementHook;
 use Testo\Assert;
 use Testo\Codecov\Covers;
 use Testo\Lifecycle\AfterTest;
@@ -671,6 +672,80 @@ final class SqliteIntegrationTest
         }
 
         Assert::same($this->claim($storage, limit: 2), ['d1', 'd2']);
+    }
+
+    public function aClaimChoosesAgainWhenARivalTookEveryCandidate(): void
+    {
+        $storage = $this->storageHolding(150);
+        $selects = $this->letARivalTakeTheHead(times: 99);
+
+        Assert::count($this->claim($storage, limit: 1), 1);
+        Assert::same($selects(), 100);
+    }
+
+    public function aClaimGivesUpAfterAHundredLostRounds(): void
+    {
+        $storage = $this->storageHolding(150);
+        $selects = $this->letARivalTakeTheHead(times: 200);
+
+        Assert::same($this->claim($storage, limit: 1), []);
+        Assert::same($selects(), 100);
+    }
+
+    /**
+     * Under REPEATABLE READ the snapshot of the caller's transaction shows the
+     * same rows in every round.
+     */
+    public function insideTheCallersTransactionAClaimGivesUpAfterFiveLostRounds(): void
+    {
+        $storage = $this->storageHolding(150);
+        $selects = $this->letARivalTakeTheHead(times: 200);
+        $transaction = $this->db->beginTransaction();
+
+        Assert::same($this->claim($storage, limit: 1), []);
+        Assert::same($selects(), 5);
+        $transaction->rollBack();
+    }
+
+    /**
+     * Before each of the next `$times` claiming `UPDATE`s a rival takes the row
+     * at the head of the queue.
+     *
+     * @return \Closure(): int how many times candidates were chosen; ends the race
+     */
+    private function letARivalTakeTheHead(int $times): \Closure
+    {
+        $selects = 0;
+        $this->db->setProfiler(new StatementHook(function (string $sql) use (&$times, &$selects): void {
+            if (str_starts_with($sql, 'SELECT') && str_contains($sql, 'LIMIT')) {
+                ++$selects;
+            }
+
+            if ($times > 0 && str_starts_with($sql, 'UPDATE')) {
+                --$times;
+                $this->db->createCommand(
+                    "UPDATE webhook_deliveries SET claimed_by = 'rival', claimed_at = '" . self::NOW . "'"
+                    . ' WHERE id = (SELECT id FROM webhook_deliveries WHERE claimed_at IS NULL ORDER BY created_at, id LIMIT 1)',
+                )->execute();
+            }
+        }));
+
+        return function () use (&$selects): int {
+            $this->db->setProfiler(null);
+
+            return $selects;
+        };
+    }
+
+    private function storageHolding(int $count): DbWebhookDeliveryStorage
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+
+        for ($i = 1; $i <= $count; ++$i) {
+            $storage->save(delivery: $this->delivery(id: 'd-' . $i, createdAt: '2026-06-12 08:00:00'));
+        }
+
+        return $storage;
     }
 
     public function claimReadyHandsOutADeliveryAgainOnceTheLeaseExpires(): void

@@ -15,6 +15,8 @@ composer require rasuvaeff/yii3-webhooks-db
 - Config-plugin DI binds only `WebhookDeliveryStorage` and `NonceStorage`.
 - More than one worker => use `claimReady()`, never `findPending()`: the latter
   gives every worker the same rows and ignores backoff.
+- `claimReady()` chooses again when rivals took every candidate (100 rounds, 5
+  inside the caller's transaction): outside one, `[]` means nothing was ready.
 - `claimReady()`/`releaseClaim()` are part of the core's
   `WebhookDeliveryStorage`; no `instanceof` check is needed before claiming.
 - Each `readyThresholds` key covers every attempt count from itself up to the

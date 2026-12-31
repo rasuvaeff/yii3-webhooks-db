@@ -89,6 +89,12 @@ neither free its lease nor write an older attempt count over a newer one. A
 claimed copy is never inserted; a copy without a token (from `findPending()`,
 `getById()` or a new delivery) is upserted as before.
 
+**An empty answer means nothing was ready.** When another worker takes every
+row a claim has chosen, `claimReady()` chooses again, up to 100 times. Inside
+your own transaction it does so up to five times, because under REPEATABLE READ
+the transaction keeps seeing the same rows: there an empty answer may also mean
+that other workers were faster.
+
 `readyThresholds()` comes from `WebhookRetryPolicy` in `rasuvaeff/webhooks`;
 the backoff rule is the core's and is never re-derived here. Each key governs
 every attempt count from itself up to the next key, so a map built by hand may
