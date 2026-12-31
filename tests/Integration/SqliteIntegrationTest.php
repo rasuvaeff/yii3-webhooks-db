@@ -674,6 +674,19 @@ final class SqliteIntegrationTest
         Assert::same($this->claim($storage, limit: 2), ['d1', 'd2']);
     }
 
+    public function anIdlePollRunsASingleStatement(): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $this->db);
+        $statements = 0;
+        $this->db->setProfiler(new StatementHook(static function () use (&$statements): void {
+            ++$statements;
+        }));
+
+        Assert::same($this->claim($storage), []);
+        $this->db->setProfiler(null);
+        Assert::same($statements, 1);
+    }
+
     public function aClaimChoosesAgainWhenARivalTookEveryCandidate(): void
     {
         $storage = $this->storageHolding(150);
