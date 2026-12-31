@@ -16,6 +16,9 @@ use Yiisoft\Db\Query\Query;
  */
 final readonly class DbNonceStorage implements NonceStorage
 {
+    private const int MYSQL_DUPLICATE_ENTRY = 1062;
+    private const string PGSQL_UNIQUE_VIOLATION = '23505';
+
     private string $table;
 
     /**
@@ -57,9 +60,29 @@ final readonly class DbNonceStorage implements NonceStorage
             )->execute();
 
             return $affected > 0;
-        } catch (IntegrityException) {
-            return false;
+        } catch (IntegrityException $failure) {
+            if ($this->isDuplicateKey($failure)) {
+                return false;
+            }
+
+            throw $failure;
         }
+    }
+
+    /**
+     * yiisoft/db raises an IntegrityException for every SQLSTATE HY... too: a
+     * locked database, a lock wait timeout, a lost connection. None of them
+     * says that the nonce is known.
+     */
+    private function isDuplicateKey(IntegrityException $failure): bool
+    {
+        $errorInfo = $failure->errorInfo ?? [];
+
+        return match ($this->db->getDriverName()) {
+            'mysql' => ($errorInfo[1] ?? null) === self::MYSQL_DUPLICATE_ENTRY,
+            'pgsql' => ($errorInfo[0] ?? null) === self::PGSQL_UNIQUE_VIOLATION,
+            default => str_contains((string) ($errorInfo[2] ?? ''), 'UNIQUE constraint failed'),
+        };
     }
 
     public function deleteOlderThan(\DateTimeImmutable $threshold): int

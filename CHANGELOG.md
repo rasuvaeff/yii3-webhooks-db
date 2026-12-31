@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.0.1 — 2026-12-31
+
+- **Fixed:** `DbNonceStorage::add()` returned `false`, a replay, for any failure that yiisoft/db raises as `IntegrityException`: a locked SQLite database, a lock wait timeout, a lost connection. `ReplayGuard` then refused a webhook that had never been seen. Only a duplicate key is a replay now, any other failure is thrown (#38).
+
 ## 6.0.0 — 2026-12-25
 
 See UPGRADE.md. No migration: the tables are unchanged.

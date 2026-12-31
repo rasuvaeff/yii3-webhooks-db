@@ -9,7 +9,7 @@ composer require rasuvaeff/yii3-webhooks-db
 ## Rules
 
 - Use with the `rasuvaeff/webhooks` core (^0.1).
-- `DbNonceStorage::add()` is atomic: true means accepted, false means duplicate replay.
+- `DbNonceStorage::add()` is atomic: true means accepted, false means duplicate replay. A database failure is thrown, never reported as a replay.
 - `DbWebhookDeliveryStorage` persists delivery attempts and never stores endpoint secrets.
 - `DbNonceStorage` requires a `Psr\Clock\ClockInterface` instance.
 - Config-plugin DI binds only `WebhookDeliveryStorage` and `NonceStorage`.

@@ -209,7 +209,8 @@ PostgreSQL schema — index names are unique per schema there, not per table.
 
 - `DbNonceStorage::add()` relies on the primary key and catches duplicate-key
   errors — that is what makes replay protection atomic instead of a
-  check-then-write race.
+  check-then-write race. Any other failure of the database is thrown: answer
+  the sender with an error, so that the webhook is sent again.
 - `DbWebhookDeliveryStorage` persists `WebhookDelivery` fields only; endpoint
   secrets are never stored.
 - Keep nonce rows for at least the webhook timestamp tolerance window: prune
