@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.0.2 — 2026-12-31
+
+- **Fixed:** an error text the database refuses made a webhook go out for ever. A receiver's response cut inside a character, or longer than 65,535 bytes on MySQL and MariaDB, made `save()` and `markFailed()` throw, so the attempt never counted. The text is made to fit the column now: invalid UTF-8 becomes U+FFFD, on PostgreSQL a NUL byte too, and MySQL and MariaDB get the first 65,535 bytes (#40).
+- **Fixed:** on PostgreSQL an id, an event, a URL or a nonce with a NUL byte was cut at the byte without an error, so a new nonce could be refused as a replay. Such a value is refused with `InvalidArgumentException` (#40).
+- **Fixed:** with emulated prepares on PostgreSQL a statement the driver refused counted as done: `save()` returned `true` with nothing stored, and a new nonce was reported as a replay. That is a `RuntimeException` now (#40).
+
 ## 6.0.1 — 2026-12-31
 
 - **Fixed:** `DbNonceStorage::add()` returned `false`, a replay, for any failure that yiisoft/db raises as `IntegrityException`: a locked SQLite database, a lock wait timeout, a lost connection. `ReplayGuard` then refused a webhook that had never been seen. Only a duplicate key is a replay now, any other failure is thrown (#38).

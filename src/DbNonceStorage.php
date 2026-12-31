@@ -39,6 +39,8 @@ final readonly class DbNonceStorage implements NonceStorage
     #[\Override]
     public function has(string $nonce): bool
     {
+        (new StorableText($this->db->getDriverName()))->refuseNul($nonce);
+
         $row = (new Query($this->db))
             ->from($this->table)
             ->where(condition: ['nonce' => $nonce])
@@ -50,6 +52,8 @@ final readonly class DbNonceStorage implements NonceStorage
     #[\Override]
     public function add(string $nonce): bool
     {
+        (new StorableText($this->db->getDriverName()))->refuseNul($nonce);
+
         try {
             $affected = $this->db->createCommand()->insert(
                 table: $this->table,
@@ -58,8 +62,6 @@ final readonly class DbNonceStorage implements NonceStorage
                     'created_at' => DateTimeSerializer::format($this->clock->now()),
                 ],
             )->execute();
-
-            return $affected > 0;
         } catch (IntegrityException $failure) {
             if ($this->isDuplicateKey($failure)) {
                 return false;
@@ -67,6 +69,15 @@ final readonly class DbNonceStorage implements NonceStorage
 
             throw $failure;
         }
+
+        // With emulated prepares pdo_pgsql answers a value that is not valid
+        // UTF-8 with false instead of an error, and yiisoft/db does not look at
+        // the answer. That is no replay: the nonce was never seen.
+        if ($affected < 1 && $this->db->getDriverName() === 'pgsql') {
+            throw new \RuntimeException('PostgreSQL did not store the nonce');
+        }
+
+        return $affected > 0;
     }
 
     /**

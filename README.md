@@ -213,6 +213,12 @@ PostgreSQL schema — index names are unique per schema there, not per table.
   the sender with an error, so that the webhook is sent again.
 - `DbWebhookDeliveryStorage` persists `WebhookDelivery` fields only; endpoint
   secrets are never stored.
+- An error text may quote the receiver's response, so it is made to fit the
+  column instead of refusing the outcome: on PostgreSQL, MySQL and MariaDB
+  invalid UTF-8 becomes U+FFFD, on PostgreSQL a NUL byte too, and on MySQL and
+  MariaDB the text ends at 65,535 bytes.
+- PostgreSQL would cut a text value at a NUL byte. An id, an event, a URL or a
+  nonce with one is refused with `InvalidArgumentException`.
 - Keep nonce rows for at least the webhook timestamp tolerance window: prune
   them sooner and a replay becomes possible again.
 - With more than one worker, use `claimReady()`. `findPending()` gives every

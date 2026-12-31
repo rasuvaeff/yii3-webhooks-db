@@ -27,6 +27,9 @@ composer require rasuvaeff/yii3-webhooks-db
   lease was taken over writes nothing. A claimed copy is never inserted.
 - `claimReady()` also hands out deliveries with `attempts >= maxAttempts` —
   nothing else can mark them `Failed`.
+- `last_error` is made to fit the column: invalid UTF-8 (on PostgreSQL also a NUL
+  byte) becomes U+FFFD, MySQL/MariaDB get at most 65,535 bytes. An id, event, URL
+  or nonce with a NUL byte throws `InvalidArgumentException` on PostgreSQL.
 - `save()`, `markDelivered()`, `markFailed()` and `releaseClaim()` return `bool`:
   true = the write landed, false = the storage dropped it (the lease was taken
   over, or the delivery is no longer pending). A `limit` below 1 claims/lists nothing.

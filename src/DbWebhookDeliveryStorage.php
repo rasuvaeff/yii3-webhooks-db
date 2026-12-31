@@ -83,11 +83,19 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
                 ->exists();
         }
 
-        $this->db->createCommand()->upsert(
+        $affected = $this->db->createCommand()->upsert(
             table: $this->table,
             insertColumns: $row,
             updateColumns: array_diff_key($row, array_flip(self::SAVE_PROTECTED_COLUMNS)),
         )->execute();
+
+        // With emulated prepares pdo_pgsql answers a value that is not valid
+        // UTF-8 with false instead of an error, and yiisoft/db does not look at
+        // the answer. An upsert counts its row on PostgreSQL, so none means
+        // that nothing was stored; MySQL counts none when nothing changes.
+        if ($affected < 1 && $this->db->getDriverName() === 'pgsql') {
+            throw new \RuntimeException('PostgreSQL did not store the webhook delivery');
+        }
 
         return true;
     }
@@ -219,6 +227,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
     #[\Override]
     public function releaseClaim(WebhookDelivery $delivery): bool
     {
+        $this->text()->refuseNul($delivery->getId());
+
         return $this->db->createCommand()->update(
             table: $this->table,
             columns: ['claimed_at' => null, 'claimed_by' => null],
@@ -298,6 +308,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
     #[\Override]
     public function getById(string $id): ?WebhookDelivery
     {
+        $this->text()->refuseNul($id);
+
         $row = (new Query($this->db))
             ->from($this->table)
             ->where(condition: ['id' => $id])
@@ -316,6 +328,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
      */
     private function toRow(WebhookDelivery $delivery): array
     {
+        $this->text()->refuseNul($delivery->getId(), $delivery->getEventId(), $delivery->getEventType(), $delivery->getEndpointUrl());
+
         return [
             'id' => $delivery->getId(),
             'event_id' => $delivery->getEventId(),
@@ -327,7 +341,7 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
             'last_attempt_at' => $delivery->getLastAttemptAt() instanceof \DateTimeImmutable
                 ? DateTimeSerializer::format(dateTime: $delivery->getLastAttemptAt())
                 : null,
-            'last_error' => $delivery->getLastError(),
+            'last_error' => $this->text()->repair($delivery->getLastError()),
         ];
     }
 
@@ -435,6 +449,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
      */
     private function statusColumns(WebhookDelivery $delivery, WebhookDeliveryStatus $status): array
     {
+        $this->text()->refuseNul($delivery->getId());
+
         return [
             'status' => $status->value,
             // the delivery is finished; a lease over it would only keep a
@@ -445,8 +461,13 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
             'last_attempt_at' => $delivery->getLastAttemptAt() instanceof \DateTimeImmutable
                 ? DateTimeSerializer::format(dateTime: $delivery->getLastAttemptAt())
                 : null,
-            'last_error' => $delivery->getLastError(),
+            'last_error' => $this->text()->repair($delivery->getLastError()),
         ];
+    }
+
+    private function text(): StorableText
+    {
+        return new StorableText($this->db->getDriverName());
     }
 
     /**

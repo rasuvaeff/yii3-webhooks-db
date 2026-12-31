@@ -95,6 +95,13 @@ make release-check
   not drop that query, only the `mysql` and `mariadb` legs of
   `database-integration` fail without it. `WriteAnswersTest` scripts the zero
   count on SQLite.
+- **`last_error` is repaired, never refused** (`StorableText::repair()`). It
+  quotes the receiver's response, and a refused outcome does not count the
+  attempt: the webhook goes out for ever.
+- **Every other string passes `StorableText::refuseNul()`**: libpq cuts a
+  parameter at a NUL byte, so one nonce became another. A write that must leave
+  a row and counts none on PostgreSQL throws: yiisoft/db ignores a `false` from
+  `PDOStatement::execute()` (pdo_pgsql with emulated prepares).
 - **A limit below 1 returns nothing, before any query.** The query builder
   reads a negative limit as "no limit".
 - **Keys compare byte for byte on every engine.** On MySQL and MariaDB that is
