@@ -76,6 +76,7 @@ final class CrossDatabaseMigrationTest
             $this->deliveries($db);
             $this->claimFencing($db);
             $this->nonces($db);
+            $this->awkwardText($database, $db);
 
             $addClaimColumns->down($builder);
             Assert::null($db->getTableSchema('webhook_deliveries', true)?->getColumn('claimed_by'));
@@ -148,6 +149,41 @@ final class CrossDatabaseMigrationTest
         }
 
         Assert::same($passed, 48);
+    }
+
+    /**
+     * An outcome lands whatever the receiver answered, and on PostgreSQL a NUL
+     * byte is refused instead of cutting the value short.
+     */
+    private function awkwardText(string $database, ConnectionInterface $db): void
+    {
+        $storage = new DbWebhookDeliveryStorage(db: $db);
+        $now = new DateTimeImmutable(self::NOW);
+
+        foreach (["HTTP 500: \xD0", 'HTTP 500: ' . str_repeat('я', 40_000), "HTTP 500: a\0b"] as $index => $error) {
+            $delivery = new WebhookDelivery(
+                id: 'awkward-' . $index,
+                eventId: 'evt',
+                eventType: 'order.created',
+                endpointUrl: 'https://example.com/hook',
+                status: WebhookDeliveryStatus::Pending,
+                createdAt: $now,
+            );
+            $storage->save($delivery->withAttempt($now, $error));
+
+            Assert::true($storage->markFailed($delivery->withAttempt($now, $error)));
+            Assert::string((string) $storage->getById('awkward-' . $index)?->getLastError())->contains('HTTP 500');
+        }
+
+        $nul = null;
+
+        try {
+            $storage->getById("awkward-0\0");
+        } catch (\InvalidArgumentException $e) {
+            $nul = $e;
+        }
+
+        Assert::same($nul instanceof \InvalidArgumentException, $database === 'pgsql');
     }
 
     /**

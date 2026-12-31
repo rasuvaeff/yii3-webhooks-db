@@ -89,6 +89,12 @@ neither free its lease nor write an older attempt count over a newer one. A
 claimed copy is never inserted; a copy without a token (from `findPending()`,
 `getById()` or a new delivery) is upserted as before.
 
+**An empty answer means nothing was ready.** When another worker takes every
+row a claim has chosen, `claimReady()` chooses again, up to 100 times. Inside
+your own transaction it does so up to five times, because under REPEATABLE READ
+the transaction keeps seeing the same rows: there an empty answer may also mean
+that other workers were faster.
+
 `readyThresholds()` comes from `WebhookRetryPolicy` in `rasuvaeff/webhooks`;
 the backoff rule is the core's and is never re-derived here. Each key governs
 every attempt count from itself up to the next key, so a map built by hand may
@@ -213,6 +219,12 @@ PostgreSQL schema — index names are unique per schema there, not per table.
   the sender with an error, so that the webhook is sent again.
 - `DbWebhookDeliveryStorage` persists `WebhookDelivery` fields only; endpoint
   secrets are never stored.
+- An error text may quote the receiver's response, so it is made to fit the
+  column instead of refusing the outcome: on PostgreSQL, MySQL and MariaDB
+  invalid UTF-8 becomes U+FFFD, on PostgreSQL a NUL byte too, and on MySQL and
+  MariaDB the text ends at 65,535 bytes.
+- PostgreSQL would cut a text value at a NUL byte. An id, an event, a URL or a
+  nonce with one is refused with `InvalidArgumentException`.
 - Keep nonce rows for at least the webhook timestamp tolerance window: prune
   them sooner and a replay becomes possible again.
 - With more than one worker, use `claimReady()`. `findPending()` gives every

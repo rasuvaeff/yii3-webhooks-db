@@ -27,6 +27,15 @@ use Yiisoft\Db\Query\Query;
 final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
 {
     /**
+     * How many times {@see self::claimReady()} chooses candidates before it
+     * gives up on a queue where rivals take every one of them first.
+     */
+    private const int CLAIM_ROUNDS = 100;
+
+    /** The same inside the caller's transaction, where the snapshot may stand still. */
+    private const int CLAIM_ROUNDS_IN_A_TRANSACTION = 5;
+
+    /**
      * The columns {@see self::save()} withholds from a row that already exists.
      *
      * `id` is the key, and `status` belongs to `markDelivered()`/`markFailed()`
@@ -83,11 +92,19 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
                 ->exists();
         }
 
-        $this->db->createCommand()->upsert(
+        $affected = $this->db->createCommand()->upsert(
             table: $this->table,
             insertColumns: $row,
             updateColumns: array_diff_key($row, array_flip(self::SAVE_PROTECTED_COLUMNS)),
         )->execute();
+
+        // With emulated prepares pdo_pgsql answers a value that is not valid
+        // UTF-8 with false instead of an error, and yiisoft/db does not look at
+        // the answer. An upsert counts its row on PostgreSQL, so none means
+        // that nothing was stored; MySQL counts none when nothing changes.
+        if ($affected < 1 && $this->db->getDriverName() === 'pgsql') {
+            throw new \RuntimeException('PostgreSQL did not store the webhook delivery');
+        }
 
         return true;
     }
@@ -137,7 +154,10 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
      * The lease is stamped with a token unique to this call, so the read-back
      * returns exactly the rows this call won and no transaction is needed: the
      * `UPDATE` re-checks the lease and the status it selected on, and a loser of
-     * the race simply updates nothing.
+     * the race simply updates nothing. When a rival took every candidate, the
+     * selection is repeated, up to 100 times: an empty answer means nothing was
+     * ready, not that the race was lost. Inside the caller's transaction it is
+     * repeated up to five times, and there an empty answer may mean either.
      *
      * Every returned delivery must be moved on — {@see self::markDelivered()},
      * {@see self::markFailed()} or {@see self::releaseClaim()} — or it waits out
@@ -169,19 +189,29 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
             leaseExpiry: $leaseExpiry,
         );
 
-        /** @var list<string> $candidates */
-        $candidates = (new Query($this->db))
-            ->select('id')
-            ->from($this->table)
-            ->where(condition: $claimable)
-            ->orderBy(columns: ['created_at' => SORT_ASC, 'id' => SORT_ASC])
-            ->limit($limit)
-            ->column();
+        // inside the caller's transaction the snapshot may never change, and
+        // repeating is pointless after a few rounds
+        $rounds = $this->db->getTransaction()?->isActive() === true
+            ? self::CLAIM_ROUNDS_IN_A_TRANSACTION
+            : self::CLAIM_ROUNDS;
 
-        // an idle poll stops after that one SELECT: neither the write lock of a
-        // no-op UPDATE nor the extra claimed_by lookup behind it is worth paying
-        // on every cycle of a worker with nothing to do
-        if ($candidates !== []) {
+        for ($round = 0; $round < $rounds; ++$round) {
+            /** @var list<string> $candidates */
+            $candidates = (new Query($this->db))
+                ->select('id')
+                ->from($this->table)
+                ->where(condition: $claimable)
+                ->orderBy(columns: ['created_at' => SORT_ASC, 'id' => SORT_ASC])
+                ->limit($limit)
+                ->column();
+
+            // an idle poll stops after that one SELECT: neither the write lock of a
+            // no-op UPDATE nor the extra claimed_by lookup behind it is worth paying
+            // on every cycle of a worker with nothing to do
+            if ($candidates === []) {
+                return [];
+            }
+
             $token = bin2hex(random_bytes(16));
 
             $this->db->createCommand()->update(
@@ -200,10 +230,14 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
                 ->orderBy(columns: ['created_at' => SORT_ASC, 'id' => SORT_ASC])
                 ->all();
 
-            return array_map(
-                fn(array $row): WebhookDelivery => $this->fromRow(row: $row)->withClaimToken($token),
-                $rows,
-            );
+            // a rival took every candidate: an empty answer would say that
+            // nothing is ready while there may be more, so choose again
+            if ($rows !== []) {
+                return array_map(
+                    fn(array $row): WebhookDelivery => $this->fromRow(row: $row)->withClaimToken($token),
+                    $rows,
+                );
+            }
         }
 
         return [];
@@ -219,6 +253,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
     #[\Override]
     public function releaseClaim(WebhookDelivery $delivery): bool
     {
+        $this->text()->refuseNul($delivery->getId());
+
         return $this->db->createCommand()->update(
             table: $this->table,
             columns: ['claimed_at' => null, 'claimed_by' => null],
@@ -298,6 +334,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
     #[\Override]
     public function getById(string $id): ?WebhookDelivery
     {
+        $this->text()->refuseNul($id);
+
         $row = (new Query($this->db))
             ->from($this->table)
             ->where(condition: ['id' => $id])
@@ -316,6 +354,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
      */
     private function toRow(WebhookDelivery $delivery): array
     {
+        $this->text()->refuseNul($delivery->getId(), $delivery->getEventId(), $delivery->getEventType(), $delivery->getEndpointUrl());
+
         return [
             'id' => $delivery->getId(),
             'event_id' => $delivery->getEventId(),
@@ -327,7 +367,7 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
             'last_attempt_at' => $delivery->getLastAttemptAt() instanceof \DateTimeImmutable
                 ? DateTimeSerializer::format(dateTime: $delivery->getLastAttemptAt())
                 : null,
-            'last_error' => $delivery->getLastError(),
+            'last_error' => $this->text()->repair($delivery->getLastError()),
         ];
     }
 
@@ -435,6 +475,8 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
      */
     private function statusColumns(WebhookDelivery $delivery, WebhookDeliveryStatus $status): array
     {
+        $this->text()->refuseNul($delivery->getId());
+
         return [
             'status' => $status->value,
             // the delivery is finished; a lease over it would only keep a
@@ -445,8 +487,13 @@ final readonly class DbWebhookDeliveryStorage implements WebhookDeliveryStorage
             'last_attempt_at' => $delivery->getLastAttemptAt() instanceof \DateTimeImmutable
                 ? DateTimeSerializer::format(dateTime: $delivery->getLastAttemptAt())
                 : null,
-            'last_error' => $delivery->getLastError(),
+            'last_error' => $this->text()->repair($delivery->getLastError()),
         ];
+    }
+
+    private function text(): StorableText
+    {
+        return new StorableText($this->db->getDriverName());
     }
 
     /**
